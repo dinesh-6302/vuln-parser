@@ -1,0 +1,74 @@
+name: mayhem
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Compute the lowercase image reference once and pass it to later steps
+      # via $GITHUB_ENV. Untrusted-looking context values are routed through
+      # env first (never interpolated directly into run scripts) per the
+      # repository's workflow security policy.
+      - name: Compute image reference
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+          SOURCE_REVISION: ${{ github.sha }}
+        run: |
+          owner_lc="$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          echo "IMAGE=ghcr.io/${owner_lc}/vuln-parser:${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "IMAGE_LATEST=ghcr.io/${owner_lc}/vuln-parser:latest" >> "$GITHUB_ENV"
+          echo "SOURCE_URL=${SOURCE_URL}" >> "$GITHUB_ENV"
+          echo "SOURCE_REVISION=${SOURCE_REVISION}" >> "$GITHUB_ENV"
+
+      - name: Build and push image
+        env:
+          IMAGE: ${{ env.IMAGE }}
+          IMAGE_LATEST: ${{ env.IMAGE_LATEST }}
+          SOURCE_URL: ${{ env.SOURCE_URL }}
+          SOURCE_REVISION: ${{ env.SOURCE_REVISION }}
+        run: |
+          docker build \
+            --build-arg "SOURCE_URL=${SOURCE_URL}" \
+            --build-arg "SOURCE_REVISION=${SOURCE_REVISION}" \
+            -t "${IMAGE}" -t "${IMAGE_LATEST}" \
+            examples/vuln-parser
+          docker push "${IMAGE}"
+          docker push "${IMAGE_LATEST}"
+
+      - name: Install Mayhem CLI
+        run: |
+          curl -Lo /usr/local/bin/mayhem https://app.mayhem.security/cli/Linux/mayhem
+          chmod +x /usr/local/bin/mayhem
+
+      # MAYHEM_TOKEN and MAYHEM_URL are repository secrets. The Mayhem CLI reads
+      # them from the environment. We point the run at the freshly pushed image
+      # so Mayhem records this exact image digest for the run.
+      - name: Run Mayhem
+        working-directory: examples/vuln-parser
+        env:
+          MAYHEM_TOKEN: ${{ secrets.MAYHEM_TOKEN }}
+          MAYHEM_URL: ${{ secrets.MAYHEM_URL }}
+          IMAGE: ${{ env.IMAGE }}
+        run: |
+          mayhem --url "${MAYHEM_URL:-https://app.mayhem.security}" run . \
+            --image "${IMAGE}" \
+            --duration 120

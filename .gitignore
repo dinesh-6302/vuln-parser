@@ -1,0 +1,5 @@
+/fuzz_parser
+/parse
+*.o
+*.dSYM/
+crash-*

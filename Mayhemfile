@@ -1,0 +1,31 @@
+# Mayhem configuration for the vuln-parser target.
+#
+# RLENV reads this file back from the Mayhem API and extracts:
+#   - the target binary from cmds[].cmd  (extract_binaries_from_mayhemfile)
+#   - the input file path from filepath  (extract_inputs_from_mayhemfile)
+#
+# Update `project` to match the Mayhem project slug you create. The image is
+# overridden by CI to the image built from this commit.
+
+project: vuln-parser
+target: vuln-parser
+
+# Built and pushed by the GitHub Actions workflow; CI rewrites this tag.
+image: ghcr.io/dinesh-6302/vuln-parser:latest
+
+duration: 120
+advanced_triage: true
+
+# Seed corpus shipped in the repo.
+testsuite:
+  - file://corpus
+
+tasks:
+  - name: fuzzing
+    duration: 120
+
+cmds:
+  # libFuzzer harness. Mayhem feeds generated inputs to this binary.
+  - cmd: /src/fuzz_parser
+    libfuzzer: true
+    sanitizer: true
